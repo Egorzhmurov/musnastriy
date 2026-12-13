@@ -112,7 +112,7 @@
     setBusy(button, true, "Finding your sound…", "Find my sound <span aria-hidden=\"true\">→</span>");
     results.hidden = true;
     try {
-      const { data } = await request("/api/vibes/analyze", {
+      const { data } = await request("/api/find_music", {
         method: "POST",
         body: JSON.stringify({ prompt: document.querySelector("#vibe-prompt").value })
       });
@@ -122,6 +122,7 @@
       if (data.analysis.fallback) notes.push("AI analysis is unavailable; matching with keywords from your description.");
       if (data.providersUnavailable) notes.push("Music search providers are temporarily unavailable.");
       else if (data.failedSources?.length) notes.push(`Some results may be missing while ${data.failedSources.join(" and ")} are unavailable.`);
+      if (data.message) notes.push(data.message);
       document.querySelector("#provider-note").textContent = notes.join(" ");
       renderTracks(data.tracks || []);
       results.hidden = false;
@@ -197,19 +198,21 @@
           duration: Number(document.querySelector("#duration").value)
         })
       });
-      const contentType = response.headers.get("content-type") || "";
-      if (!response.ok || !contentType.startsWith("audio/")) {
+      let data;
+      try {
+        data = await response.json();
+      } catch {
+        throw new Error("The generation service returned an invalid response.");
+      }
+      if (!response.ok || typeof data.audio_data !== "string" || !data.audio_data.startsWith("data:audio/")) {
         let errorMessage = "The audio could not be generated.";
-        try {
-          const error = await response.json();
-          errorMessage = error.detail || error.error || errorMessage;
-        } catch { /* The provider may return a non-JSON error body. */ }
+        errorMessage = data.detail || data.error || errorMessage;
         throw new Error(errorMessage);
       }
       if (generatedUrl) URL.revokeObjectURL(generatedUrl);
-      const audioType = contentType.split(";")[0];
+      const audioType = data.audio_data.slice(5, data.audio_data.indexOf(";"));
       const extension = audioType === "audio/mpeg" ? "mp3" : audioType === "audio/flac" ? "flac" : audioType === "audio/wav" || audioType === "audio/wave" ? "wav" : "audio";
-      generatedUrl = URL.createObjectURL(await response.blob());
+      generatedUrl = data.audio_data;
       result.innerHTML = `<div class="d-flex justify-content-between gap-3 align-items-center mb-3"><div><div class="section-kicker">YOUR ORIGINAL TRACK</div><div class="fw-semibold mt-1">${escapeHtml(document.querySelector("#generate-prompt").value.trim())}</div></div><a href="${generatedUrl}" download="vibewave-track.${extension}">Download</a></div><audio controls autoplay src="${generatedUrl}" aria-label="Generated VibeWave track"></audio>`;
       result.hidden = false;
     } catch (error) {
