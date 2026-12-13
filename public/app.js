@@ -1,5 +1,6 @@
 (() => {
   const alertBox = document.querySelector("#app-alert");
+  const authAlert = document.querySelector("#auth-alert");
   const authModalElement = document.querySelector("#auth-modal");
   const libraryModalElement = document.querySelector("#library-modal");
   const authModal = bootstrap.Modal.getOrCreateInstance(authModalElement);
@@ -19,6 +20,12 @@
     alertBox.hidden = false;
     window.clearTimeout(showAlert.timeout);
     showAlert.timeout = window.setTimeout(() => { alertBox.hidden = true; }, 6500);
+  }
+
+  function showAuthAlert(message, kind = "error") {
+    authAlert.textContent = message;
+    authAlert.dataset.kind = kind;
+    authAlert.hidden = false;
   }
 
   function escapeHtml(value) {
@@ -225,6 +232,8 @@
   document.querySelectorAll("[data-auth-view]").forEach((button) => {
     button.addEventListener("click", () => {
       const register = button.dataset.authView === "register";
+      authAlert.hidden = true;
+      authAlert.textContent = "";
       document.querySelector("#login-form").hidden = register;
       document.querySelector("#register-form").hidden = !register;
       document.querySelector("#auth-title").textContent = register ? "Create your account" : "Welcome back";
@@ -237,7 +246,7 @@
     await submitAuth("/api/auth/login", {
       email: document.querySelector("#login-email").value,
       password: document.querySelector("#login-password").value
-    });
+    }, event.currentTarget);
   });
 
   document.querySelector("#register-form").addEventListener("submit", async (event) => {
@@ -246,17 +255,26 @@
       name: document.querySelector("#register-name").value,
       email: document.querySelector("#register-email").value,
       password: document.querySelector("#register-password").value
-    });
+    }, event.currentTarget);
   });
 
-  async function submitAuth(url, body) {
+  async function submitAuth(url, body, form) {
+    const button = form.querySelector('button[type="submit"]');
+    const idleText = button.innerHTML;
+    authAlert.hidden = true;
+    setBusy(button, true, url === "/api/auth/login" ? "Signing in…" : "Creating account…", idleText);
     try {
       const { data } = await request(url, { method: "POST", body: JSON.stringify(body) });
       setSignedIn(data);
       authModal.hide();
       showAlert(`You're signed in, ${data.user.name}.`, "success");
     } catch (error) {
-      showAlert(error.message, "error");
+      const message = url === "/api/auth/login" && error.message === "Email or password is incorrect."
+        ? `${error.message} If this is your first time, choose Create account.`
+        : error.message;
+      showAuthAlert(message);
+    } finally {
+      setBusy(button, false, "", idleText);
     }
   }
 
