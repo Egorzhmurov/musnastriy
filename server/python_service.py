@@ -3,8 +3,8 @@ import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from api.find_music import app as find_music_app
-from api.generate import app as generate_app
+from server.python.find_music import app as find_music_app
+from server.python.generate import app as generate_app
 
 app = FastAPI(title="VibeWave Local Python API", docs_url=None, redoc_url=None)
 allowed_origins = [

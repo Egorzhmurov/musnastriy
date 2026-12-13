@@ -5,7 +5,7 @@ const {
   validatePlaylist,
   validateRegistration,
   validateVibe
-} = require("../lib/validation");
+} = require("../server/lib/validation");
 
 test("registration trims names and normalizes email", () => {
   assert.deepEqual(

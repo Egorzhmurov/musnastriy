@@ -5,7 +5,7 @@ from unittest.mock import patch
 import httpx
 from fastapi.testclient import TestClient
 
-from api.generate import app
+from server.python.generate import app
 
 
 class GenerateEndpointTests(unittest.TestCase):
@@ -32,7 +32,7 @@ class GenerateEndpointTests(unittest.TestCase):
             request=httpx.Request("POST", "https://router.huggingface.co/test"),
         )
         with patch.dict(os.environ, {"HF_TOKEN": "test-token"}):
-            with patch("api.generate.httpx.AsyncClient", return_value=FakeAsyncClient(response)):
+            with patch("server.python.generate.httpx.AsyncClient", return_value=FakeAsyncClient(response)):
                 result = self.client.post("/api/generate", json={"prompt": "warm piano", "duration": 6})
         self.assertEqual(result.status_code, 200)
         payload = result.json()
@@ -47,7 +47,7 @@ class GenerateEndpointTests(unittest.TestCase):
             request=httpx.Request("POST", "https://router.huggingface.co/test"),
         )
         with patch.dict(os.environ, {"HF_TOKEN": "test-token"}):
-            with patch("api.generate.httpx.AsyncClient", return_value=FakeAsyncClient(response)):
+            with patch("server.python.generate.httpx.AsyncClient", return_value=FakeAsyncClient(response)):
                 result = self.client.post("/api/generate", json={"prompt": "warm piano", "duration": 6})
         self.assertEqual(result.status_code, 503)
         self.assertIn("waking up", result.json()["detail"])

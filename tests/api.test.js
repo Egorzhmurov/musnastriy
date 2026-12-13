@@ -8,7 +8,7 @@ process.env.DATABASE_URL = "";
 process.env.VERCEL = "";
 process.env.VERCEL_ENV = "";
 
-const app = require("../server");
+const app = require("../server/app");
 let server;
 let baseUrl;
 
@@ -22,13 +22,21 @@ test.after(async () => {
   await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
 });
 
-test("serves the app and health endpoint", async () => {
-  const [page, health] = await Promise.all([
+test("serves the app modules, styles, and health endpoint", async () => {
+  const [page, entry, component, styles, health] = await Promise.all([
     fetch(baseUrl),
+    fetch(`${baseUrl}/app.js`),
+    fetch(`${baseUrl}/components/auth.js`),
+    fetch(`${baseUrl}/styles.css`),
     fetch(`${baseUrl}/api/health`)
   ]);
   assert.equal(page.status, 200);
   assert.match(await page.text(), /VibeWave AI/);
+  assert.equal(entry.status, 200);
+  assert.match(await entry.text(), /initializeAuth/);
+  assert.equal(component.status, 200);
+  assert.match(await component.text(), /export function initializeAuth/);
+  assert.equal(styles.status, 200);
   assert.deepEqual(await health.json(), { status: "ok" });
 });
 

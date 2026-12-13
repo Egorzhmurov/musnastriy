@@ -5,7 +5,7 @@ from unittest.mock import patch
 import httpx
 from fastapi.testclient import TestClient
 
-from api.find_music import app
+from server.python.find_music import app
 
 
 class FakeAsyncClient:
@@ -66,7 +66,7 @@ def audius_track(track_id, title, artist=None):
 class FindMusicEndpointTests(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app)
-        endpoint_patcher = patch("api.find_music.AUDIOUS_URL", "https://api.audius.test")
+        endpoint_patcher = patch("server.python.find_music.AUDIOUS_URL", "https://api.audius.test")
         endpoint_patcher.start()
         self.addCleanup(endpoint_patcher.stop)
         patcher = patch.dict(os.environ, {
@@ -90,7 +90,7 @@ class FindMusicEndpointTests(unittest.TestCase):
             ],
         })
         with patch.dict(os.environ, {"DEEPSEEK_API_KEY": ""}):
-            with patch("api.find_music.httpx.AsyncClient", return_value=fake):
+            with patch("server.python.find_music.httpx.AsyncClient", return_value=fake):
                 response = self.client.post("/api/find_music", json={"prompt": "rainy afternoon jazz"})
 
         self.assertEqual(response.status_code, 200)
@@ -111,7 +111,7 @@ class FindMusicEndpointTests(unittest.TestCase):
             get_error=True,
         )
         with patch.dict(os.environ, {"DEEPSEEK_API_KEY": "test-key"}):
-            with patch("api.find_music.httpx.AsyncClient", return_value=fake):
+            with patch("server.python.find_music.httpx.AsyncClient", return_value=fake):
                 response = self.client.post("/api/find_music", json={"prompt": "dreamy electronic music"})
 
         self.assertEqual(response.status_code, 200)
@@ -130,7 +130,7 @@ class FindMusicEndpointTests(unittest.TestCase):
             "audius": [],
         })
         with patch.dict(os.environ, {"DEEPSEEK_API_KEY": ""}):
-            with patch("api.find_music.httpx.AsyncClient", return_value=fake):
+            with patch("server.python.find_music.httpx.AsyncClient", return_value=fake):
                 response = self.client.post("/", json={"prompt": "ambient piano"})
 
         self.assertEqual(response.status_code, 200)

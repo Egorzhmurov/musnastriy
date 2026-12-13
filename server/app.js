@@ -5,6 +5,7 @@ const cors = require("cors");
 const helmet = require("helmet");
 const rateLimit = require("express-rate-limit");
 const bcrypt = require("bcryptjs");
+const path = require("node:path");
 const db = require("./lib/db");
 const { authenticate, createToken } = require("./lib/auth");
 const { validateLogin, validatePlaylist, validateRegistration } = require("./lib/validation");
@@ -160,7 +161,7 @@ app.post("/api/generate", aiRateLimit, (req, res, next) => (
   proxyPythonService("/api/generate", req, res, next)
 ));
 
-app.use(express.static("public", { index: "index.html", maxAge: "1h" }));
+app.use(express.static(path.resolve(__dirname, "../client"), { index: "index.html", maxAge: "1h" }));
 app.use((_req, res) => res.status(404).json({ error: "Not found." }));
 
 app.use((error, _req, res, _next) => {

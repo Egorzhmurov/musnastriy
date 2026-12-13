@@ -1,4 +1,4 @@
-const app = require("../server");
+const app = require("../server/app");
 
 module.exports = (req, res) => {
   const route = typeof req.query.path === "string" ? req.query.path : "";
