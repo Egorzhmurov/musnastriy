@@ -56,7 +56,8 @@ body {
 .track-art-fallback { display: grid; place-items: center; color: #b7a7ff; font-size: 1.4rem; }
 .track-card h4 { overflow: hidden; margin: 0 0 .2rem; color: #f4f1fb; font-size: .93rem; text-overflow: ellipsis; white-space: nowrap; }
 .track-meta { overflow: hidden; color: #a4a7bc; font-size: .78rem; text-overflow: ellipsis; white-space: nowrap; }
-.track-audio { width: min(250px, 30vw); height: 34px; }
+.track-controls { display: flex; align-items: center; gap: .5rem; min-width: 0; }
+.track-audio { width: min(250px, 30vw); min-width: 180px; height: 34px; flex: 0 1 250px; }
 .track-card .btn { font-size: .76rem; white-space: nowrap; }
 .duration-select { width: 150px; }
 .generation-result { border: 1px solid var(--line); border-radius: 14px; padding: 1rem; background: rgba(255, 255, 255, .025); }
@@ -75,14 +76,18 @@ body {
 .playlist-track audio { max-width: 240px; height: 32px; }
 .loading-label { color: #d3cbff; }
 
+@media (max-width: 767.98px) {
+  .track-card { grid-template-columns: 48px minmax(0, 1fr); gap: .65rem; }
+  .track-art { width: 48px; height: 48px; }
+  .track-controls { grid-column: 1 / -1; flex-direction: column; align-items: stretch; }
+  .track-audio { width: 100%; min-width: 0; height: 38px; flex: 0 0 auto; }
+  .track-controls .btn { align-self: flex-end; }
+}
+
 @media (max-width: 575.98px) {
   .main-shell { padding-top: 3rem !important; }
   .hero h1 { font-size: 2.45rem; }
   .workspace-card { border-radius: 16px; }
   .mode-tabs { margin: 12px 12px 0; }
   .mix-save { width: 100%; max-width: none; }
-  .track-card { grid-template-columns: 48px minmax(0, 1fr); gap: .65rem; }
-  .track-art { width: 48px; height: 48px; }
-  .track-controls { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; }
-  .track-audio { width: min(240px, 62vw); }
 }

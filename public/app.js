@@ -100,7 +100,7 @@
       return `<article class="track-card" data-track-index="${index}" data-track-key="${escapeHtml(key)}">
         ${artwork}
         <div class="track-copy"><h4>${escapeHtml(track.title)}</h4><div class="track-meta">${escapeHtml(track.artist)} · ${escapeHtml(track.provider)}</div></div>
-        <div class="track-controls d-flex align-items-center gap-2">${player}<button class="btn btn-sm btn-outline-light add-track-button" type="button">Add to mix</button></div>
+        <div class="track-controls">${player}<button class="btn btn-sm btn-outline-light add-track-button" type="button">Add to mix</button></div>
       </article>`;
     }).join("");
   }
