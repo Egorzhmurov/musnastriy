@@ -20,7 +20,7 @@ VibeWave AI is a responsive music discovery and generation application. Describe
 4. VibeWave presents up to five unique tracks with available HTTPS previews, artwork, and native audio controls.
 
 If DeepSeek is unavailable or not configured, Find mode uses extracted keywords. If a music provider is unavailable, the app reports partial results instead of hiding the issue.
-If analysis queries return fewer than five playable tracks for a Cyrillic prompt, the service also searches with a Latin-transliterated distinctive term to recover artist-name matches.
+Cyrillic prompts also include a Latin-transliterated search term, with exact title or artist matches prioritized to improve artist-name searches.
 
 ### Generate an original track
 

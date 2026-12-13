@@ -147,7 +147,7 @@ class FindMusicEndpointTests(unittest.TestCase):
         self.assertEqual(len(response.json()["tracks"]), 1)
         self.assertIn("Found 1 playable tracks", response.json()["message"])
 
-    def test_uses_transliterated_artist_query_when_analysis_returns_no_tracks(self):
+    def test_prioritizes_transliterated_artist_match_for_cyrillic_prompts(self):
         analysis = {
             "summary": "Energetic Russian trap.",
             "mood": ["энергичный"],
@@ -160,11 +160,17 @@ class FindMusicEndpointTests(unittest.TestCase):
             json={"choices": [{"message": {"content": json.dumps(analysis, ensure_ascii=False)}}]},
             request=request,
         )
+        generic_tracks = [
+            itunes_track(f"generic-{index}", f"Generic Song {index}")
+            for index in range(5)
+        ]
+        artist_track = itunes_track("artist-1", "Artist track")
+        artist_track["artistName"] = "Morgenshtern"
         fake = FakeAsyncClient(
-            {"itunes": [], "audius": []},
+            {"itunes": generic_tracks, "audius": []},
             post_response=deepseek_response,
             results_by_term={
-                ("itunes", "morgenshtern"): [itunes_track("artist-1", "Artist track")],
+                ("itunes", "morgenshtern"): [artist_track],
             },
         )
 
@@ -175,8 +181,8 @@ class FindMusicEndpointTests(unittest.TestCase):
         self.assertEqual(transliterated_search_term("Моргенштерн вайб"), "morgenshtern")
         self.assertEqual(response.status_code, 200)
         payload = response.json()
-        self.assertEqual([track["id"] for track in payload["tracks"]], ["artist-1"])
-        self.assertIn("Found 1 playable tracks", payload["message"])
+        self.assertEqual(payload["tracks"][0]["id"], "artist-1")
+        self.assertEqual(len(payload["tracks"]), 5)
         self.assertTrue(any(
             request[0] == "GET"
             and request[2].get("term") == "morgenshtern"

@@ -222,16 +222,19 @@ def unique_tracks(tracks: list[dict[str, str]]) -> list[dict[str, str]]:
 async def search_providers(
     client: httpx.AsyncClient,
     terms: list[str],
-) -> list[tuple[str, Any]]:
+) -> list[tuple[str, str, Any]]:
     jobs = []
+    job_terms = []
     job_sources = []
     for term in terms:
         jobs.append(search_itunes(client, term))
+        job_terms.append(term)
         job_sources.append("iTunes")
         jobs.append(search_audius(client, term))
+        job_terms.append(term)
         job_sources.append("Audius")
     outcomes = await asyncio.gather(*jobs, return_exceptions=True)
-    return list(zip(job_sources, outcomes))
+    return list(zip(job_terms, job_sources, outcomes))
 
 
 @app.post("/")
@@ -241,40 +244,40 @@ async def find_music(body: FindMusicRequest):
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(12.0, connect=5.0)) as client:
             analysis = await analyze_prompt(client, body.prompt)
-            terms = analysis["searchTerms"][:3]
+            analysis_terms = analysis["searchTerms"][:3]
+            fallback_term = transliterated_search_term(body.prompt)
+            terms = analysis_terms
+            if fallback_term:
+                terms = list(dict.fromkeys([*analysis_terms[:2], fallback_term]))
+
             provider_results = await search_providers(client, terms)
-            all_provider_results = provider_results.copy()
-            tracks = []
+            analysis_tracks = []
+            fallback_tracks = []
             failed_sources = []
-            for source, outcome in provider_results:
+            for term, source, outcome in provider_results:
                 if isinstance(outcome, Exception):
                     failed_sources.append(source)
+                elif fallback_term and term.casefold() == fallback_term.casefold():
+                    fallback_tracks.extend(outcome)
                 else:
-                    tracks.extend(outcome)
-
-            fallback_term = transliterated_search_term(body.prompt)
-            if (
-                fallback_term
-                and fallback_term.casefold() not in {term.casefold() for term in terms}
-                and len(unique_tracks(tracks)) < 5
-            ):
-                fallback_results = await search_providers(client, [fallback_term])
-                all_provider_results.extend(fallback_results)
-                for source, outcome in fallback_results:
-                    if isinstance(outcome, Exception):
-                        failed_sources.append(source)
-                    else:
-                        tracks.extend(outcome)
+                    analysis_tracks.extend(outcome)
     except httpx.TimeoutException as error:
         raise HTTPException(status_code=504, detail="Music search timed out. Please try again.") from error
     except httpx.HTTPError as error:
         raise HTTPException(status_code=502, detail="Music search is temporarily unavailable.") from error
 
-    tracks = unique_tracks(tracks)
+    matched_tracks = []
+    if fallback_term:
+        matched_tracks = [
+            track for track in fallback_tracks
+            if fallback_term.casefold() in f"{track['title']} {track['artist']}".casefold()
+        ]
+        fallback_tracks = [track for track in fallback_tracks if track not in matched_tracks]
+    tracks = unique_tracks([*matched_tracks, *analysis_tracks, *fallback_tracks])
     providers_unavailable = (
         not tracks
-        and bool(all_provider_results)
-        and len(failed_sources) == len(all_provider_results)
+        and bool(provider_results)
+        and len(failed_sources) == len(provider_results)
     )
     return {
         "analysis": analysis,
