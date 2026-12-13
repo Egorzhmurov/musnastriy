@@ -1,3 +1,4 @@
+import json
 import os
 import unittest
 from unittest.mock import patch
@@ -5,14 +6,15 @@ from unittest.mock import patch
 import httpx
 from fastapi.testclient import TestClient
 
-from server.python.find_music import app
+from server.python.find_music import app, transliterated_search_term
 
 
 class FakeAsyncClient:
-    def __init__(self, get_results, post_response=None, get_error=False):
+    def __init__(self, get_results, post_response=None, get_error=False, results_by_term=None):
         self.get_results = get_results
         self.post_response = post_response
         self.get_error = get_error
+        self.results_by_term = results_by_term or {}
         self.requests = []
 
     async def __aenter__(self):
@@ -31,14 +33,22 @@ class FakeAsyncClient:
             request = httpx.Request("GET", str(url))
             raise httpx.ConnectError("provider unavailable", request=request)
         if "itunes.apple.com" in str(url):
+            term = (params or {}).get("term")
             return httpx.Response(
                 200,
-                json={"results": self.get_results["itunes"]},
+                json={"results": self.results_by_term.get(
+                    ("itunes", term),
+                    self.get_results["itunes"],
+                )},
                 request=httpx.Request("GET", str(url)),
             )
+        term = (params or {}).get("query")
         return httpx.Response(
             200,
-            json={"data": self.get_results["audius"]},
+            json={"data": self.results_by_term.get(
+                ("audius", term),
+                self.get_results["audius"],
+            )},
             request=httpx.Request("GET", str(url)),
         )
 
@@ -136,6 +146,42 @@ class FindMusicEndpointTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.json()["tracks"]), 1)
         self.assertIn("Found 1 playable tracks", response.json()["message"])
+
+    def test_uses_transliterated_artist_query_when_analysis_returns_no_tracks(self):
+        analysis = {
+            "summary": "Energetic Russian trap.",
+            "mood": ["энергичный"],
+            "genres": ["рэп"],
+            "searchTerms": ["дерзкий русский трэп", "ироничный поп-рэп", "энергичный клауд-рэп"],
+        }
+        request = httpx.Request("POST", "https://api.deepseek.com/chat/completions")
+        deepseek_response = httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": json.dumps(analysis, ensure_ascii=False)}}]},
+            request=request,
+        )
+        fake = FakeAsyncClient(
+            {"itunes": [], "audius": []},
+            post_response=deepseek_response,
+            results_by_term={
+                ("itunes", "morgenshtern"): [itunes_track("artist-1", "Artist track")],
+            },
+        )
+
+        with patch.dict(os.environ, {"DEEPSEEK_API_KEY": "test-key"}):
+            with patch("server.python.find_music.httpx.AsyncClient", return_value=fake):
+                response = self.client.post("/api/find_music", json={"prompt": "Моргенштерн вайб"})
+
+        self.assertEqual(transliterated_search_term("Моргенштерн вайб"), "morgenshtern")
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual([track["id"] for track in payload["tracks"]], ["artist-1"])
+        self.assertIn("Found 1 playable tracks", payload["message"])
+        self.assertTrue(any(
+            request[0] == "GET"
+            and request[2].get("term") == "morgenshtern"
+            for request in fake.requests
+        ))
 
 
 if __name__ == "__main__":

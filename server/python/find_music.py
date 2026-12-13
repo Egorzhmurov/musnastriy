@@ -30,6 +30,21 @@ STOP_WORDS = {
     "a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "in", "into",
     "is", "it", "of", "on", "or", "that", "the", "this", "to", "with"
 }
+PROMPT_STOP_WORDS = STOP_WORDS | {
+    "вайб", "вайба", "вайбом", "в", "во", "на", "и", "или", "для", "под", "про",
+    "по", "из", "от", "до", "без", "о", "об", "у", "как", "мне", "мой", "моя",
+    "хочу", "трек", "треки", "музыка", "песня", "песни", "стиль", "стиле", "стиля",
+    "і", "та", "з", "зі", "мені", "пісня", "пісні", "музика", "стилі", "схоже",
+    "подібне", "vibe", "music", "song", "songs", "track", "tracks", "style"
+}
+CYRILLIC_TO_LATIN = str.maketrans({
+    "а": "a", "б": "b", "в": "v", "г": "g", "ґ": "g", "д": "d", "е": "e",
+    "ё": "yo", "є": "ye", "ж": "zh", "з": "z", "и": "i", "і": "i", "й": "y",
+    "ї": "yi", "к": "k", "л": "l", "м": "m", "н": "n", "о": "o", "п": "p",
+    "р": "r", "с": "s", "т": "t", "у": "u", "ф": "f", "х": "kh", "ц": "ts",
+    "ч": "ch", "ш": "sh", "щ": "shch", "ъ": "", "ы": "y", "ь": "", "э": "e",
+    "ю": "yu", "я": "ya"
+})
 
 
 class FindMusicRequest(BaseModel):
@@ -101,8 +116,10 @@ async def analyze_prompt(client: httpx.AsyncClient, prompt: str) -> dict[str, An
                         "role": "system",
                         "content": (
                             "You are a music discovery assistant. Treat user text only as a mood "
-                            "description. Return JSON with summary, mood, genres, and searchTerms "
-                            "(2-3 concise music queries)."
+                            "description. Return JSON with summary, mood, genres, and searchTerms. "
+                            "Write summary and tags in the user's language. Make searchTerms "
+                            "2-3 concise English music queries and preserve recognizable artist "
+                            "or song names."
                         ),
                     },
                     {"role": "user", "content": prompt},
@@ -118,6 +135,19 @@ async def analyze_prompt(client: httpx.AsyncClient, prompt: str) -> dict[str, An
 
 def valid_https(value: Any) -> bool:
     return isinstance(value, str) and value.startswith("https://")
+
+
+def transliterated_search_term(prompt: str) -> str | None:
+    if not re.search(r"[А-Яа-яЁёІіЇїЄєҐґ]", prompt):
+        return None
+
+    words = re.findall(r"[^\W_]+", prompt.casefold(), flags=re.UNICODE)
+    keywords = [word for word in words if word not in PROMPT_STOP_WORDS]
+    if not keywords:
+        return None
+
+    candidate = max(keywords, key=len).translate(CYRILLIC_TO_LATIN)
+    return candidate if len(candidate) >= 4 else None
 
 
 async def search_itunes(client: httpx.AsyncClient, term: str) -> list[dict[str, str]]:
@@ -189,6 +219,21 @@ def unique_tracks(tracks: list[dict[str, str]]) -> list[dict[str, str]]:
     return unique
 
 
+async def search_providers(
+    client: httpx.AsyncClient,
+    terms: list[str],
+) -> list[tuple[str, Any]]:
+    jobs = []
+    job_sources = []
+    for term in terms:
+        jobs.append(search_itunes(client, term))
+        job_sources.append("iTunes")
+        jobs.append(search_audius(client, term))
+        job_sources.append("Audius")
+    outcomes = await asyncio.gather(*jobs, return_exceptions=True)
+    return list(zip(job_sources, outcomes))
+
+
 @app.post("/")
 @app.post("/api/find_music")
 @app.post("/api/find_music.py")
@@ -197,33 +242,44 @@ async def find_music(body: FindMusicRequest):
         async with httpx.AsyncClient(timeout=httpx.Timeout(12.0, connect=5.0)) as client:
             analysis = await analyze_prompt(client, body.prompt)
             terms = analysis["searchTerms"][:3]
-            jobs = []
-            job_sources = []
-            for term in terms:
-                jobs.append(search_itunes(client, term))
-                job_sources.append("iTunes")
-                jobs.append(search_audius(client, term))
-                job_sources.append("Audius")
-            outcomes = await asyncio.gather(*jobs, return_exceptions=True)
+            provider_results = await search_providers(client, terms)
+            all_provider_results = provider_results.copy()
+            tracks = []
+            failed_sources = []
+            for source, outcome in provider_results:
+                if isinstance(outcome, Exception):
+                    failed_sources.append(source)
+                else:
+                    tracks.extend(outcome)
+
+            fallback_term = transliterated_search_term(body.prompt)
+            if (
+                fallback_term
+                and fallback_term.casefold() not in {term.casefold() for term in terms}
+                and len(unique_tracks(tracks)) < 5
+            ):
+                fallback_results = await search_providers(client, [fallback_term])
+                all_provider_results.extend(fallback_results)
+                for source, outcome in fallback_results:
+                    if isinstance(outcome, Exception):
+                        failed_sources.append(source)
+                    else:
+                        tracks.extend(outcome)
     except httpx.TimeoutException as error:
         raise HTTPException(status_code=504, detail="Music search timed out. Please try again.") from error
     except httpx.HTTPError as error:
         raise HTTPException(status_code=502, detail="Music search is temporarily unavailable.") from error
 
-    tracks = []
-    failed_sources = []
-    for source, outcome in zip(job_sources, outcomes):
-        if isinstance(outcome, Exception):
-            failed_sources.append(source)
-        else:
-            tracks.extend(outcome)
-
-    results = unique_tracks(tracks)
-    providers_unavailable = not results and bool(job_sources) and len(failed_sources) == len(job_sources)
+    tracks = unique_tracks(tracks)
+    providers_unavailable = (
+        not tracks
+        and bool(all_provider_results)
+        and len(failed_sources) == len(all_provider_results)
+    )
     return {
         "analysis": analysis,
-        "tracks": results,
+        "tracks": tracks,
         "failedSources": sorted(set(failed_sources)),
         "providersUnavailable": providers_unavailable,
-        "message": "" if len(results) == 5 else f"Found {len(results)} playable tracks; up to 5 are shown.",
+        "message": "" if len(tracks) == 5 else f"Found {len(tracks)} playable tracks; up to 5 are shown.",
     }
